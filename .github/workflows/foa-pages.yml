@@ -1,0 +1,38 @@
+name: Publish FOA Workstation
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'foa-20261206.zip.part-*'
+      - '.github/workflows/foa-pages.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: foa-pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/configure-pages@v5
+      - name: Reassemble and verify the FOA source archive
+        run: |
+          cat foa-20261206.zip.part-* > /tmp/foa.zip
+          echo 'a99a18191e8982dc05e3866bcfbed45329a093c7d067040ca68c09e04417ac01  /tmp/foa.zip' | sha256sum -c -
+          unzip -q /tmp/foa.zip -d /tmp/foa-source
+          mkdir -p _site
+          mv /tmp/foa-source/FOA-Workstation-Updated _site/app
+          printf '%s' '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=app/"><title>FOA Workstation</title></head><body><a href="app/">Open FOA Workstation</a></body></html>' > _site/index.html
+          touch _site/.nojekyll
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v4
+        id: deployment
