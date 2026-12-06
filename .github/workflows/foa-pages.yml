@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'foa-20261206.zip.part-*'
+      - '*.jpg'
       - '.github/workflows/foa-pages.yml'
   workflow_dispatch:
 permissions:
@@ -30,6 +31,7 @@ jobs:
           mkdir -p _site
           mv /tmp/foa-source/FOA-Workstation-Updated _site/app
           printf '%s' '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=app/"><title>FOA Workstation</title></head><body><a href="app/">Open FOA Workstation</a></body></html>' > _site/index.html
+          cp *.jpg _site/app/webby-library/motion-preview/
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v4
         with:
