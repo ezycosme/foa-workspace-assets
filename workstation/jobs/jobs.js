@@ -137,6 +137,114 @@ const FOAJobs = (() => {
     return jobs;
   }
   const presets=['GoHighLevel','Funnel Builder','CRM Automation','Sales Operations','Sales Trainer','Area Sales Manager'];
+  const platforms=[
+    ["OnlineJobs.ph", "https://www.onlinejobs.ph", 0],
+    ["LinkedIn", "https://www.linkedin.com", 0],
+    ["JobStreet", "https://ph.jobstreet.com", 0],
+    ["Indeed Philippines", "https://ph.indeed.com", 0],
+    ["Glassdoor", "https://www.glassdoor.com", 0],
+    ["Kalibrr", "https://www.kalibrr.com", 0],
+    ["Bossjob", "https://bossjob.ph", 0],
+    ["PhilJobNet", "https://philjobnet.gov.ph", 0],
+    ["VirtualStaff.ph", "https://www.virtualstaff.ph", 1],
+    ["Raket.ph", "https://www.raket.ph", 1],
+    ["JobsHub", "https://jobshub.ph", 1],
+    ["TaskBrite", "https://taskbrite.ph/jobs", 1],
+    ["Virtual Staffer PH", "https://www.virtualstaffer.ph", 1],
+    ["HanapHub", "https://hanaphub.com", 1],
+    ["Tejva", "https://tejva.com/ph/", 1],
+    ["Work From Anywhere", "https://www.workfromanywhere.co/remote-jobs/for/philippines/", 1],
+    ["Upwork", "https://www.upwork.com", 2],
+    ["Contra", "https://contra.com", 2],
+    ["Fiverr", "https://www.fiverr.com", 2],
+    ["Freelancer", "https://www.freelancer.com", 2],
+    ["PeoplePerHour", "https://www.peopleperhour.com", 2],
+    ["Guru", "https://www.guru.com", 2],
+    ["Truelancer", "https://www.truelancer.com", 2],
+    ["Twine", "https://www.twine.net", 2],
+    ["Hubstaff Talent", "https://talent.hubstaff.com", 2],
+    ["Jobicy", "https://jobicy.com", 3],
+    ["We Work Remotely", "https://weworkremotely.com", 3],
+    ["Remote OK", "https://remoteok.com", 3],
+    ["Remotive", "https://remotive.com", 3],
+    ["Working Nomads", "https://www.workingnomads.com", 3],
+    ["Himalayas", "https://himalayas.app", 3],
+    ["DailyRemote", "https://dailyremote.com", 3],
+    ["Remote Rocketship", "https://www.remoterocketship.com", 3],
+    ["Jobgether", "https://jobgether.com", 3],
+    ["Wellfound", "https://wellfound.com", 3],
+  ];
+  const families=['Philippine opportunities','Filipino talent','Freelance marketplaces','Remote job boards'];
+  function nativeSearch(name,word){
+    const query=(url,params)=>url+'?'+new URLSearchParams(params);
+    const slug=word.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+    switch(name){
+      case board:return $('olj').href;
+      case 'LinkedIn':return $('linkedin').href;
+      case 'JobStreet':return slug && query('https://ph.jobstreet.com/'+slug+'-jobs',{daterange:1,sortmode:'ListedDate',workarrangement:2});
+      case 'Indeed Philippines':return query('https://ph.indeed.com/jobs',{q:word,l:'Remote',fromage:1,sort:'date'});
+      case 'Glassdoor':return slug && query('https://www.glassdoor.com/Job/philippines-'+slug+'-jobs-SRCH_IL.0,11_IN204_KO12,'+(12+slug.length)+'.htm',{fromAge:1});
+      case 'Upwork':return query('https://www.upwork.com/nx/search/jobs/',{q:word,sort:'recency'});
+      case 'We Work Remotely':return query('https://weworkremotely.com/remote-jobs/search',{term:word});
+      case 'Freelancer':return query('https://www.freelancer.com/jobs/',{keyword:word});
+      case 'Remotive':return query('https://remotive.com/remote-jobs/search',{search:word});
+      case 'PeoplePerHour':return query('https://www.peopleperhour.com/freelance-jobs',{keywords:word});
+      case 'Jobicy':return query('https://jobicy.com/jobs/',{s:word});
+      default:return '';
+    }
+  }
+  function boardLink(text,href,description) {
+    const a=element('a','',text);
+    a.href=href;
+    a.target='_blank';
+    a.rel='noopener noreferrer';
+    a.setAttribute('aria-label',description+' (opens in new tab)');
+    a.insertAdjacentHTML('beforeend',arrow);
+    return a;
+  }
+  function drawBoards(){
+    const keyword=clean($('role').value)||'GoHighLevel';
+    const nameFilter=clean($('platform').value).toLowerCase();
+    const family=$('family').value;
+    const found=platforms.filter(([name,url,group])=>(family==='all'||group===Number(family))&&
+      (name+' '+new URL(url).hostname).toLowerCase().includes(nameFilter));
+    $('summary').textContent=found.length+' of '+platforms.length+' platforms';
+    const view=$('directory');
+    view.replaceChildren();
+    if(!found.length)view.append(element('p','empty','No sites match. Clear the site name or choose another category.'));
+    families.forEach((label,i)=>{
+      const group=found.filter(item=>item[2]===i);
+      if(!group.length)return;
+      const section=element('section','family');
+      section.append(element('h3','',label));
+      const grid=element('div','sites');
+      for(const [name,url] of group){
+        const site=element('div','site');
+        const host=new URL(url).hostname.replace(/^www[.]/,'');
+        const title=boardLink(name,url,'Open '+name);
+        title.className='site-title';
+        site.append(title,element('small','',host));
+        const row=element('div','actions');
+        const native=nativeSearch(name,keyword);
+        if(native)row.append(boardLink('Search',native,'Search '+name+' for '+keyword));
+        else row.append(boardLink('Visit site',url,'Browse '+name));
+        const q='site:'+host+' "'+keyword+'" remote jobs'+(i>=2?' Philippines OR worldwide':'');
+        row.append(boardLink('Google · 24h','https://www.google.com/search?'+new URLSearchParams({q,tbs:'qdr:d'}),'Search Google for '+keyword+' on '+name+' in the past day'));
+        site.append(row);
+        grid.append(site);
+      }
+      section.append(grid);
+      view.append(section);
+    });
+  }
+  function showBoards(open){
+    $('matches').hidden=open;
+    $('browse').hidden=!open;
+    $('results').setAttribute('aria-pressed',String(!open));
+    $('all-sites').setAttribute('aria-pressed',String(open));
+    if(open){$('role').value=$('keyword').value;drawBoards()}
+    $('views').scrollIntoView({block:'nearest'});
+  }
   let root,scope=0,loading=false, timer;
   const sources=new Map([[board,selections.map(prepare).filter(Boolean)]]);
   const states=new Map();
@@ -158,7 +266,7 @@ const FOAJobs = (() => {
   function init(host) {
     root=host.attachShadow({mode:'open'});
     root.innerHTML=`
-      <link rel="stylesheet" href="jobs/jobs.css?v=1">
+      <link rel="stylesheet" href="jobs/jobs.css?v=2">
       <header>
         <div>
           <div class="kicker">FORGE ONE AI <b>/</b> CAREERS</div>
@@ -167,6 +275,24 @@ const FOAJobs = (() => {
         </div>
         <img src="jobs/scope.svg" alt="" width="256" height="144">
       </header>
+      <div id="views" role="group" aria-label="Job Hunt views">
+        <button id="results" aria-pressed="true" aria-controls="matches">Matches</button>
+        <button id="all-sites" aria-pressed="false" aria-controls="browse">Job boards <span>35</span></button>
+      </div>
+      <section id="browse" hidden aria-label="Job board directory">
+        <div class="panel filters">
+          <div class="fields">
+            <label>Role or skill<input id="role" type="search" placeholder="GoHighLevel" maxlength="90"></label>
+            <label>Find a site<input id="platform" type="search" placeholder="e.g. JobStreet"></label>
+            <label>Category<select id="family"><option value="all">All categories</option></select></label>
+          </div>
+          <div id="roles"></div>
+          <p class="hint">Search opens a board’s own results. Google · 24h searches that site for recent pages. Check the actual posting date and employer before applying. The 48-hour cutoff applies only to Matches.</p>
+        </div>
+        <div class="bar"><h2 id="summary" aria-live="polite"></h2><button id="reset-sites">Clear site filters</button></div>
+        <div id="directory"></div>
+      </section>
+      <div id="matches">
       <button id="jump">Search OnlineJobs.ph &amp; LinkedIn ↓</button>
       <div class="columns">
         <section aria-label="Matched openings">
@@ -210,7 +336,20 @@ const FOAJobs = (() => {
             <p>Only dated posts up to 48 hours old appear here. The clock starts at the board’s publication time, which can differ from an employer’s original post. External searches follow each board’s filters.</p>
           </details>
         </div>
-      </div>`;
+      </div></div>`;
+    $('results').onclick=()=>showBoards(false);
+    $('all-sites').onclick=()=>showBoards(true);
+    $('role').value=$('keyword').value;
+    $('role').oninput=()=>{$('keyword').value=$('role').value;links()};
+    $('platform').oninput=drawBoards;
+    $('family').onchange=drawBoards;
+    $('reset-sites').onclick=()=>{$('family').value='all';$('platform').value='';drawBoards()};
+    families.forEach((name,i)=>$('family').append(new Option(name,String(i))));
+    for(const word of presets){
+      const btn=element('button','',word);
+      btn.onclick=()=>{$('role').value=$('keyword').value=word;links()};
+      $('roles').append(btn);
+    }
     groups.forEach((label,i)=>{
       const btn=element('button','',label);
       btn.onclick=()=>{scope=i;render()};
@@ -251,10 +390,11 @@ const FOAJobs = (() => {
   }
   function links() {
     const keyword=clean($('keyword').value);
-    for(const b of $('presets').children)b.setAttribute('aria-pressed',String(b.textContent===keyword));
+    for(const b of root.querySelectorAll('#presets button,#roles button'))b.setAttribute('aria-pressed',String(b.textContent===keyword));
     const qs=new URLSearchParams({keywords:keyword,location:'Philippines',f_WT:'2',f_TPR:'r86400',sortBy:'DD'});
     $('linkedin').href='https://www.linkedin.com/jobs/search/?'+qs;
     $('olj').href='https://www.onlinejobs.ph/jobseekers/jobsearch?'+new URLSearchParams({jobkeyword:keyword});
+    if(!$('browse').hidden)drawBoards();
   }
   function jobCard(j,now) {
     const card=element('article');
@@ -357,6 +497,6 @@ const FOAJobs = (() => {
   }
   return {
     open(host){if(!root)init(host);render();refresh(false)},
-    focus(){$('query').focus()}
+    focus(){$($('browse').hidden?'query':'platform').focus()}
   };
 })();

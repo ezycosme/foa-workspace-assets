@@ -98,3 +98,30 @@ details p,textarea{margin-top:10px;resize:vertical}
  article,.panel{padding:15px}
  #jump{width:100%}
 }
+[hidden]{display:none!important}
+#views{display:flex;gap:22px;border-bottom:1px solid #d9d2c5;margin:-4px 0 19px;scroll-margin-top:115px}
+#views button{border:0;background:transparent;font-size:15px;padding:8px 2px 12px;font-weight:650;color:var(--muted);border-radius:0}
+#views button[aria-pressed=true]{color:var(--orange);box-shadow:inset 0 -3px #e66524}
+#views span{padding:3px 8px;background:#ffe8d4;border-radius:15px;font-size:11px;color:#984013;margin-left:3px}
+#browse>.bar{margin:20px 0 14px}
+#reset-sites{font-size:12px;padding:7px 10px}
+.fields{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:14px}
+.fields label{margin:0;min-width:0}
+.fields select,.fields input{margin-top:6px;width:100%;height:43px;font:400 14px/1.4 Inter,"Avenir Next",Arial,sans-serif}
+#roles,.actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+#roles button,.actions a{padding:7px 11px;font-size:12px;border-radius:18px}
+#roles button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
+.family{margin:22px 0 30px}
+.family h3{font-size:15px;color:#465872;margin:0 0 12px}
+.sites{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,254px),1fr));gap:12px}
+.site{min-width:0;padding:16px 18px;border-radius:14px;border:1px solid var(--line);background:#fffefb}
+.site-title,.actions a{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.site-title{font-weight:650;font-size:16px}
+.site-title:hover{color:var(--orange)}
+.site small{color:var(--muted);font-size:12px}
+.actions svg{width:13px;height:13px}
+.actions a{font-weight:600;background:#fff0e0;color:#953808;border-radius:8px;font-size:11.5px}
+.actions a+a{background:#edf1f6;color:#304962}
+.actions a:hover{background:#14263e;color:white}
+@container (max-width:720px){.fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fields label:first-child{grid-column:1/-1}.fields input,.fields select{font-size:16px}}
+@container (max-width:420px){.fields{grid-template-columns:minmax(0,1fr);gap:9px}#views{gap:15px}#views button{font-size:14px}.site{padding:14px}}
