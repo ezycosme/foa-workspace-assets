@@ -77,7 +77,12 @@ const FOAJobs = (() => {
     if(!url || !title || !fresh(j,Date.now()))return null;
     const fit=match(title,clean(j.summary));
     if(!fit)return null;
-    return {...j,url,title,...fit,summary:undefined};
+    const scheduleText=clean([title,j.type].join(' '));
+    const part=/\bpart[ -]?time\b/i.test(scheduleText);
+    const gig=/\b(?:gig|freelance|project[ -]based|per project|short[ -]term project)\b/i.test(scheduleText);
+    const flexible=/\b(?:flexible (?:working )?(?:schedule|hours)|flexitime|set your own hours|choose your (?:own )?hours|fully asynchronous)\b/i.test(scheduleText+' '+clean(j.summary));
+    const full=/\bfull[ -]?time\b/i.test(scheduleText);
+    return {...j,url,title,...fit,part,gig,flexible,extra:part||gig||(flexible&&!full),summary:undefined};
   }
   function region(area) {
     return /(?:^|[,;/|])\s*(?:worldwide|anywhere(?: in the world)?|philippines|manila|asia(?: only)?|apac|asia pacific|global|remote worldwide)\s*(?:$|[,;/|])/i.test(area);
@@ -237,10 +242,14 @@ const FOAJobs = (() => {
       view.append(section);
     });
   }
-  function showBoards(open){
+  function showBoards(open,localOnly=false){
+    $('remote').hidden=localOnly;
+    $('pay').hidden=open;
+    $('local-view').setAttribute('aria-pressed',String(localOnly));
+    if(!open){showLocal();fetchLocal()}
     $('matches').hidden=open;
     $('browse').hidden=!open;
-    $('results').setAttribute('aria-pressed',String(!open));
+    $('results').setAttribute('aria-pressed',String(!open&&!localOnly));
     $('all-sites').setAttribute('aria-pressed',String(open));
     if(open){$('role').value=$('keyword').value;drawBoards()}
     $('views').scrollIntoView({block:'nearest'});
@@ -263,20 +272,251 @@ const FOAJobs = (() => {
     if(text)el.textContent=text;
     return el;
   }
+  // On-site and field search. Do not infer city from the street address or employer headquarters.
+  const localRoles=[
+    ['Sales',/\b(sales|selling|key accounts?|account executive|business development|territory (?:executive|officer)|trade marketing)\b/i,['Sales Representative','Field Sales Executive','Territory Sales Officer','Key Account Executive','Sales Operations Officer','Business Development Officer']],
+    ['People management',/\b(team (?:leader|lead|manager|supervisor|coach)|people (?:manager|management)|store manager|branch manager|operations (?:manager|supervisor)|area (?:sales )?manager|cluster manager|department manager)\b/i,['Team Leader','Team Manager','People Manager','Operations Supervisor','Branch Manager']],
+    ['Dealer management',/\b(dealers?|dealerships?|distributors?|distributorship|channel (?:sales|development|manager|management|account)|distribution (?:sales|manager|supervisor)|trade development)\b/i,['Dealer Development Officer','Dealer Manager','Dealer Relations Officer','Channel Sales Manager','Distributor Sales Supervisor','Dealer Coordinator']],
+    ['Product training',/\b(?:product|brand|retail|technical|merchandising|store) (?:trainer|training|educator|coach)\b/i,['Product Trainer','Product Training Officer','Product Training Specialist','Retail Trainer','Brand Trainer']],
+    ['Sales training',/\b(?:sales (?:trainer|training|coach|enablement)|training (?:officer|specialist|manager|supervisor|coordinator)|learning (?:and|&) development|field trainer)\b/i,['Sales Trainer','Sales Training Officer','Field Trainer','Sales Training Manager','Sales Enablement Specialist']],
+    ['Supervisory',/\b(?:supervisors?|supervisory|team lead(?:er)?|officer[ -]in[ -]charge|section head|store head|area coordinator)\b/i,['Sales Supervisor','Area Supervisor','Retail Supervisor','Territory Sales Supervisor','Store Supervisor','Field Supervisor']],
+    ['Managerial',/\b(?:managers?|managerial|area head|branch head|regional head|head of sales|sales director|general manager)\b/i,['Area Sales Manager','Regional Sales Manager','Territory Manager','Cluster Manager','District Sales Manager','Retail Manager','Store Manager','Operations Manager']]
+  ];
+  const places=[
+    // Key, display name, board location, matching pattern and search variants for broader territories.
+    ['ncr','Metro Manila','Metro Manila',/\b(?:metro manila|ncr|national capital region|manila|makati|quezon city|pasay|taguig|pasig|marikina|mandaluyong|caloocan|muntinlupa|paranaque|malabon|navotas|valenzuela|las pinas|pateros|alabang|bgc|ortigas)\b|^san juan(?: city)?$/i],
+    ['gma','Greater Manila Area (GMA)','Greater Manila Area',/\b(?:greater manila area|gma|mega manila)\b/i,['Metro Manila','Bulacan','Cavite','Laguna','Rizal']],
+    ['sgma','South Greater Manila Area (SGMA)','South Greater Manila Area',/\b(?:sgma|south(?:ern)? (?:greater |metro )?manila|south gma|gma south|las pinas|muntinlupa|alabang|paranaque|taguig|pasay)\b/i,['Metro Manila','Cavite','Laguna']],
+    ['south','South Luzon','South Luzon',/\b(?:south(?:ern)? luzon|calabarzon|region iv-a|bicol|region v|camarines (?:sur|norte)|albay|sorsogon|catanduanes|masbate|legazpi|lucena|lipa|batangas|tayabas|naga city, camarines sur)\b/i,['CALABARZON','Bicol Region','Cavite','Laguna','Batangas','Rizal','Quezon Province']],
+    ['bulacan','Bulacan','Bulacan',/\b(?:bulacan|malolos|meycauayan|san jose del monte|marilao|bocaue|balagtas|plaridel)\b/i],
+    ['cavite','Cavite','Cavite',/\b(?:cavite|imus|bacoor|dasmarinas|trece martires|general trias|tagaytay|rosario, cavite|silang)\b/i],
+    ['laguna','Laguna','Laguna',/\b(?:laguna|calamba|binan|cabuyao|los banos|san pablo city|santa rosa city|sta\.? rosa city)\b/i],
+    ['rizal','Rizal','Rizal',/\b(?:rizal|antipolo|cainta|taytay|angono|binangonan)\b/i],
+    ['batangas','Batangas','Batangas',/\b(?:batangas|lipa|tanauan city|sto\.? tomas, batangas)\b/i],
+    ['quezon','Quezon Province','Quezon Province',/\b(?:quezon province|lucena|tayabas|candelaria, quezon|quezon, calabarzon)\b/i],
+    ['caraga','Caraga','Caraga',/\b(?:caraga|region xiii|agusan del (?:norte|sur)|surigao|tandag|bislig|cabadbaran|dinagat)\b/i],
+    ['ads','Agusan del Sur','Agusan del Sur',/\bagusan del sur\b/i,['Prosperidad, Agusan del Sur','San Francisco, Agusan del Sur','Bayugan City, Agusan del Sur','Agusan del Sur','Bunawan, Agusan del Sur','Trento, Agusan del Sur']],
+    ['patin','Patin-ay','Patin-ay, Prosperidad',/\bpatin[ -]?ay\b/i,['Prosperidad, Agusan del Sur','San Francisco, Agusan del Sur','Bayugan City, Agusan del Sur','Agusan del Sur']],
+    ['butuan','Butuan','Butuan City, Agusan del Norte',/\bbutuan\b/i],
+    ['bayugan','Bayugan','Bayugan City, Agusan del Sur',/\bbayugan\b/i],
+    ['prosperidad','Prosperidad','Prosperidad, Agusan del Sur',/\bprosperidad\b/i],
+    ['francisco','San Francisco','San Francisco, Agusan del Sur',/\bsan francisco\b.*\b(?:agusan del sur|caraga|region xiii)\b/i],
+    ['bunawan','Bunawan','Bunawan, Agusan del Sur',/\bbunawan\b.*\b(?:agusan del sur|caraga|region xiii)\b/i],
+    ['trento','Trento','Trento, Agusan del Sur',/\btrento\b/i],
+    ['tagum','Tagum','Tagum City, Davao del Norte',/\btagum\b/i],
+    ['davao','Davao City','Davao City, Davao del Sur',/^(?:city of )?davao(?: city)?(?:,|$)|\bdavao city\b/i]
+  ];
+  const employers=new Map([
+    ['HMGroup','H&M Group'],['IkanoRetail','Ikano Retail'],['DeliveryHero','Delivery Hero'],
+    ['PilmicoFoodsCorporation','Pilmico Foods'],['SyngentaGroup','Syngenta'],
+    ['MuchProsperityTradingInternationalInc','Much Prosperity Trading'],['AccorHotel','Accor'],
+    ['Sutherland','Sutherland'],['BoschGroup','Bosch']
+  ]);
+  const fieldSources=new Map();
+  let localBusy=false,localAttempt=0,localTimer,localRole=-1;
+  function territory(city,region,address=''){
+    const town=clean(city).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    const area=[town,clean(region)].filter(Boolean).join(', ');
+    const found=new Set(places.filter(p=>p[3].test(area)).map(p=>p[0]));
+    if(/\b(?:san francisco|bunawan)\b/i.test(town)&&!found.has('francisco')&&!found.has('bunawan')&&!/davao city/i.test(town))return new Set();
+    if(['ncr','sgma','bulacan','cavite','laguna','rizal'].some(k=>found.has(k)))found.add('gma');
+    if(['cavite','laguna'].some(k=>found.has(k)))found.add('sgma');
+    if(['batangas','cavite','laguna','rizal','quezon'].some(k=>found.has(k)))found.add('south');
+    if(found.has('prosperidad') && /\bpatin[ -]?ay\b/i.test(address))found.add('patin');
+    if(found.has('patin'))found.add('prosperidad');
+    if(['bayugan','prosperidad','francisco','bunawan','trento'].some(k=>found.has(k)))found.add('ads');
+    if(found.has('ads')||found.has('butuan'))found.add('caraga');
+    if(['caraga','tagum','davao'].some(k=>found.has(k)))found.add('east');
+    return found;
+  }
+  function localJob(item,company){
+    const loc=item.location||{}, title=clean(item.name), posted=published(item.releasedDate);
+    if(loc.country?.toLowerCase()!=='ph'||loc.remote!==false||loc.hybrid!==false||!fresh({posted},Date.now()))return;
+    if(item.visibility!=='PUBLIC'||!/^\d+$/.test(item.id)||!employers.has(company)||/\b(?:remote|hybrid|wfh|work from home|home.based)\b/i.test(title))return;
+    const areas=territory(loc.city,loc.region,loc.address);
+    if(!areas.size)return;
+    const hits=[];
+    localRoles.forEach(([label,re],group)=>{if(re.test(title))hits.push({label,group:group+5})});
+    if(!hits.length || /\b(?:finance|accounting|legal|engineering|software|construction|medical|nursing|cybersecurity|audit|maintenance|database|tax|payroll|laboratory|IT|culinary|chef|credit risk|procurement|quality assurance)\b/i.test(title))return;
+    if(!hits.some(h=>h.group<10) && !/\b(?:store|branch|operations|retail|district|area|territory|cluster|regional|outlet|customer|service|account|commercial|training|trade|business development|merchandising|marketing|field|department|floor|shop|restaurant|showroom|selling|promotions?|distribution|team)\b/i.test(title))return;
+    const field=/\b(?:field|territory|territorial|roving|route sales|outside sales|area sales|district sales)\b/i.test(title);
+    return {source:'SmartRecruiters',company:clean(item.company?.name)||employers.get(company),title,posted,areas,field,
+      url:'https://jobs.smartrecruiters.com/'+company+'/'+item.id,area:clean(loc.city)||clean(loc.region),
+      type:[field?'Field role':'On-site',item.typeOfEmployment?.label].filter(Boolean).join(' · '),hits};
+  }
+  function showLocal(){
+    clearTimeout(localTimer);
+    const now=Date.now(),hours=Number($('ph-age').value),location=$('ph-area').value,mode=$('ph-mode').value;
+    const unique=new Map();
+    let next=Infinity,good=0,errors=0;
+    for(const feed of fieldSources.values()){
+      if(feed.error)errors++;
+      else if(feed.time)good++;
+      for(const j of feed.jobs){
+        if(!fresh(j,now,hours))continue;
+        next=Math.min(next,j.posted+hours*HOUR+1);
+        if(location!=='all'&&!j.areas.has(location))continue;
+        if(mode!=='both'&&j.field!==(mode==='field'))continue;
+        if(localRole>=0&&!j.hits.some(h=>h.group===localRole+5))continue;
+        unique.set(j.url,j);
+      }
+    }
+    const jobs=[...unique.values()].sort((a,b)=>b.posted-a.posted);
+    $('ph-count').textContent=jobs.length+' local '+(jobs.length===1?'opening':'openings');
+    $('ph-state').textContent=localBusy?'Checking employer feeds…':good+' of '+employers.size+' feeds checked'+(errors?' · '+errors+' unavailable. Previous matches may be cached.':'')+' · '+clock(localAttempt)+' PHT';
+    const list=$('ph-list'),focused=list.contains(root.activeElement)?root.activeElement?.href:null;
+    list.replaceChildren(...jobs.map(j=>jobCard(j,now,'ph-age')));
+    if(focused)Array.from(list.querySelectorAll('a')).find(a=>a.href===focused)?.focus({preventScroll:true});
+    if(!jobs.length)list.append(element('p','ph-empty',localBusy?'Checking new postings…':!good?'Employer feeds unavailable. Try the searches below.':'No fresh matches from the checked employers for these filters. Try the job boards below.'));
+    if(next<Infinity)localTimer=setTimeout(showLocal,Math.max(1,Math.min(60000,next-now)));
+  }
+  async function fetchLocal(manual=false){
+    if(localBusy||Date.now()-localAttempt<(manual?30000:HOUR))return;
+    localBusy=true;
+    localAttempt=Date.now();
+    $('ph-refresh').disabled=true;
+    showLocal();
+    const since=new Date(localAttempt-48*HOUR-60000).toISOString();
+    const queue=[...employers.keys()];
+    async function worker(){
+      while(queue.length){
+        const company=queue.shift();
+        const signal=new AbortController(),timeout=setTimeout(()=>signal.abort(),12000);
+        try{
+          const query=new URLSearchParams({country:'ph',limit:'100',releasedAfter:since});
+          const r=await fetch('https://api.smartrecruiters.com/v1/companies/'+company+'/postings?'+query,
+            {credentials:'omit',referrerPolicy:'no-referrer',signal:signal.signal});
+          if(!r.ok)throw Error('Source unavailable');
+          const data=await r.json();
+          if(!Array.isArray(data.content))throw Error('No feed');
+          fieldSources.set(company,{time:Date.now(),jobs:data.content.map(j=>localJob(j,company)).filter(Boolean)});
+        }catch{fieldSources.set(company,{error:true,jobs:fieldSources.get(company)?.jobs||[]})}
+        finally{clearTimeout(timeout)}
+      }
+    }
+    await Promise.all([worker(),worker(),worker()]);
+    localBusy=false;
+    $('ph-refresh').disabled=false;
+    showLocal();
+  }
+  function areaChoices(){
+    const key=$('ph-area').value, place=places.find(p=>p[0]===key);
+    const choices=key==='all'?places.map(p=>p[2]):key==='east'?places.slice(10).map(p=>p[2]):place[4]||[place[2]];
+    const choice=$('ph-target'),previous=choice.value;
+    $('ph-locality').hidden=key!=='patin'&&key!=='ads';
+    $('ph-locality').textContent=key==='patin'?'Exact Patin-ay listings only. Job boards start with Prosperidad because many employers list the municipality. Select Agusan del Sur to see more local matches.':'Agusan del Sur includes Prosperidad, Patin-ay, San Francisco, Bayugan, Bunawan and Trento. Compare travel requirements before applying.';
+    choice.replaceChildren(...choices.map(s=>new Option(s,s)));
+    if(choices.includes(previous)&&key!=='patin'&&key!=='ads')choice.value=previous;
+    choice.disabled=choices.length===1;
+  }
+  function titleChoices(){
+    const select=$('ph-title');
+    select.replaceChildren();
+    localRoles.forEach(([name,,titles],i)=>{
+      if(localRole!==-1 && localRole!==i)return;
+      const group=element('optgroup');group.label=name;
+      titles.forEach(t=>group.append(new Option(t,t)));
+      select.append(group);
+    });
+    if(localRole===-1)select.value='Area Sales Manager';
+  }
+  function localLinks(){
+    const target=$('ph-target').value,mode=$('ph-mode').value,age=$('ph-age').value;
+    const role=$('ph-title').value;
+    const q=mode==='field'&&!/\bfield\b/i.test(role)?'Field '+role:role;
+    const slug=q.toLowerCase().replace(/[^a-z0-9]+/g,'-');
+    const jsPlace=({'Patin-ay, Prosperidad':'Prosperidad, Agusan del Sur','Agusan del Sur':'Agusan del Sur, Caraga','CALABARZON':'Calabarzon & Mimaropa','Bicol Region':'Bicol Region','Quezon Province':'Quezon, Calabarzon',
+      'Greater Manila Area':'Metro Manila','South Greater Manila Area':'Metro Manila','South Luzon':'Calabarzon & Mimaropa'})[target]||target;
+    const url=(base,params)=>base+'?'+new URLSearchParams(params);
+    const location=target+', Philippines';
+    const sites=[
+      ['JobStreet',url('https://ph.jobstreet.com/'+slug+'-jobs/in-'+encodeURIComponent(jsPlace.replaceAll(' ','-')),{daterange:1,sortmode:'ListedDate',workarrangement:1})],
+      ['Indeed PH',url('https://ph.indeed.com/jobs',{q:q+' -remote -hybrid -"work from home"',l:target,fromage:1,sort:'date'})],
+      ['LinkedIn',url('https://www.linkedin.com/jobs/search/',{keywords:q,location,f_WT:'1',f_TPR:'r'+Number(age)*3600,sortBy:'DD'})]
+    ];
+    const searchArea=$('ph-area').value==='patin'&&target.startsWith('Prosperidad')?'("Patin-ay" OR "Patin Ay" OR Prosperidad)':'"'+target+'"';
+    const keywords='"'+role+'" '+searchArea+' Philippines '+(mode==='field'?'field':mode==='site'?'onsite':'(onsite OR "field sales" OR "on-site")')+' -remote -hybrid';
+    const google=domain=>url('https://www.google.com/search',{q:(domain?'site:'+domain+' ':'')+keywords+' jobs',tbs:'qdr:d'});
+    const links=$('ph-searches');
+    links.replaceChildren(...sites.map(([name,href])=>boardLink(name,href,'Search '+name+' for '+q+' in '+target)));
+    links.append(boardLink('Google · 24h',google(''),'Search recent pages for '+q+' in '+target));
+    const others=$('ph-more');
+    others.replaceChildren(...platforms.filter(([name])=>['Kalibrr','Bossjob','Glassdoor','PhilJobNet'].includes(name))
+      .map(([name,href])=>boardLink(name,google(new URL(href).hostname),'Find '+q+' on '+name+' via Google')));
+    $('ph-preview').textContent=q+' · '+target;
+  }
+  function comparePay(){
+    const hourly=$('pay-unit').value==='hour';
+    $('pay-hours-label').hidden=!hourly;
+    $('pay-rate-label').textContent=hourly?'Remote rate (₱/hour)':'Remote pay (₱/month)';
+    const result=$('pay-result'),goal=$('pay-goal'),base=$('pay-base'),hours=$('pay-hours'),rate=$('pay-rate');
+    const required=hourly?[goal,base,hours]:[goal,base];
+    const amount=v=>'₱'+v.toLocaleString('en-PH',{maximumFractionDigits:2});
+    if([...required,rate].some(el=>!el.validity.valid)){
+      result.textContent='Check the amounts and hours. Use whole pesos for the goal and a positive number of weekly hours.';return;
+    }
+    if(required.some(el=>el.value==='')){
+      result.textContent='Enter your goal, local salary and, for hourly jobs, paid hours to calculate the minimum remote pay.';return;
+    }
+    // Integer centavos, hundredths of an hour and a strict greater-than target.
+    const gap=Math.round(goal.valueAsNumber*100)-Math.round(base.valueAsNumber*100);
+    const units=hourly?Math.round(hours.valueAsNumber*100)*52:1200;
+    const minimum=gap<0?0:Math.floor(gap*12/units)+1;
+    const note=gap<0?'Local base pay alone exceeds the goal.':
+      'To exceed your goal, aim for at least '+amount(minimum)+(hourly?' per paid hour':' per month')+' in remote pay, rounded up to whole pesos.';
+    if(rate.value===''){result.textContent=note;return}
+    const extra=Math.round(rate.valueAsNumber*100)*units/1200;
+    const total=base.valueAsNumber+extra/100;
+    const difference=Math.round(extra-gap)/100;
+    result.textContent=amount(total)+' estimated gross per month. '+(difference===0?'Exactly at your goal. ':amount(Math.abs(difference))+(difference>0?' above your goal. ':' below your goal. '))+note;
+  }
+  function initLocal(){
+    const area=$('ph-area');
+    for(const [label,items] of [['Luzon',places.slice(0,10)],['Eastern Mindanao',[['east','All listed Mindanao areas'],...places.slice(10)]]]){
+      const group=element('optgroup');group.label=label;
+      for(const [key,name,location] of items)group.append(new Option(location?.includes(',')?location:name,key));
+      area.append(group);
+    }
+    ['All roles',...localRoles.map(r=>r[0])].forEach((name,i)=>{
+      const b=element('button','',name);
+      b.setAttribute('aria-pressed',String(i===0));
+      b.onclick=()=>{
+        localRole=i-1;
+        for(const item of $('ph-groups').children)item.setAttribute('aria-pressed',String(b===item));
+        titleChoices();localLinks();showLocal();
+      };
+      $('ph-groups').append(b);
+    });
+    const areaParam=new URLSearchParams(location.search).get('area');
+    if([...area.options].some(o=>o.value===areaParam))area.value=areaParam;
+    area.onchange=()=>{areaChoices();localLinks();showLocal()};
+    $('ph-mode').onchange=$('ph-age').onchange=()=>{localLinks();showLocal()};
+    $('ph-title').onchange=$('ph-target').onchange=localLinks;
+    $('ph-refresh').onclick=()=>{
+      if(Date.now()-localAttempt<30000){$('ph-state').textContent='Recently checked. Refresh is available every 30 seconds.';return}
+      fetchLocal(true);
+    };
+    $('ph-employers').textContent=[...employers.values()].join(' · ');
+    areaChoices();titleChoices();localLinks();
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden && $('ph').getClientRects().length){showLocal();fetchLocal()}});
+    window.addEventListener('pageshow',()=>{if(localAttempt)showLocal()});
+    setInterval(()=>{if(!document.hidden&&$('ph').getClientRects().length)fetchLocal()},HOUR);
+  }
   function init(host) {
     root=host.attachShadow({mode:'open'});
     root.innerHTML=`
-      <link rel="stylesheet" href="jobs/jobs.css?v=2">
+      <link rel="stylesheet" href="jobs/jobs.css?v=3">
       <header>
         <div>
           <div class="kicker">FORGE ONE AI <b>/</b> CAREERS</div>
           <h1>Job Hunt<span>.</span></h1>
-          <p>Remote roles · Philippines & worldwide · Last 48 hours</p>
+          <p>Remote, on-site &amp; field roles · Last 48 hours</p>
         </div>
         <img src="jobs/scope.svg" alt="" width="256" height="144">
       </header>
       <div id="views" role="group" aria-label="Job Hunt views">
         <button id="results" aria-pressed="true" aria-controls="matches">Matches</button>
+        <button id="local-view" aria-pressed="false" aria-controls="ph">On-site &amp; field</button>
         <button id="all-sites" aria-pressed="false" aria-controls="browse">Job boards <span>35</span></button>
       </div>
       <section id="browse" hidden aria-label="Job board directory">
@@ -292,7 +532,21 @@ const FOAJobs = (() => {
         <div class="bar"><h2 id="summary" aria-live="polite"></h2><button id="reset-sites">Clear site filters</button></div>
         <div id="directory"></div>
       </section>
+      <details id="pay" class="panel">
+        <summary>Compare local and remote pay <span>PHP · Gross monthly income</span></summary>
+        <p>Use guaranteed base pay and paid hours. Leave out uncertain commissions, bonuses and unpaid hours.</p>
+        <div class="fields">
+          <label>Monthly goal (₱)<input id="pay-goal" type="number" min="1" max="100000000" step="1" inputmode="numeric" autocomplete="off" placeholder="Set a target"></label>
+          <label>Local pay (₱/month)<input id="pay-base" type="number" min="0" max="100000000" step="0.01" inputmode="decimal" autocomplete="off" placeholder="Base salary"></label>
+          <label>Remote pay basis<select id="pay-unit"><option value="hour">Hourly</option><option value="month">Monthly</option></select></label>
+          <label id="pay-hours-label">Remote paid hours/week<input id="pay-hours" type="number" min="0.01" max="168" step="0.01" inputmode="decimal" autocomplete="off" placeholder="Hours available"></label>
+          <label><span id="pay-rate-label">Remote rate (₱/hour)</span><input id="pay-rate" type="number" min="0" max="100000000" step="0.01" inputmode="decimal" autocomplete="off" placeholder="Optional offer"></label>
+        </div>
+        <output id="pay-result" aria-live="polite"></output>
+        <p class="hint">Hourly estimates use 52 paid weeks divided by 12 months, before taxes, fees and expenses. Values stay in this tab and clear on reload.</p>
+      </details>
       <div id="matches">
+      <div id="remote">
       <button id="jump">Search OnlineJobs.ph &amp; LinkedIn ↓</button>
       <div class="columns">
         <section aria-label="Matched openings">
@@ -301,6 +555,9 @@ const FOAJobs = (() => {
             <select id="window" aria-label="Posting age"><option value="48">Last 48 hours</option><option value="24">Last 24 hours</option><option value="12">Last 12 hours</option><option value="6">Last 6 hours</option></select>
           </div>
           <div id="categories" role="group" aria-label="Skill filter"></div>
+          <div id="schedule-row"><label for="schedule">Remote schedule</label>
+          <select id="schedule"><option value="all">All schedules</option><option value="extra">Part-time, gigs or flexible</option><option value="part">Part-time</option><option value="gig">Gigs &amp; freelance</option><option value="flexible">Flexible hours</option></select></div>
+          <p id="schedule-note" class="hint" hidden>Check required shift hours, weekly workload and meeting times. A part-time role may still require a fixed shift.</p>
           <div class="bar">
             <h2 id="count" aria-live="polite"></h2>
             <select id="order" aria-label="Sort matches"><option value="fit">Best match</option><option value="date">Newest first</option></select>
@@ -336,7 +593,52 @@ const FOAJobs = (() => {
             <p>Only dated posts up to 48 hours old appear here. The clock starts at the board’s publication time, which can differ from an employer’s original post. External searches follow each board’s filters.</p>
           </details>
         </div>
-      </div></div>`;
+      </div>
+      </div>
+      <section id="ph" class="panel" aria-labelledby="ph-heading">
+        <div class="bar">
+          <div>
+            <div class="kicker">PHILIPPINES <b>/</b> LOCAL JOBS</div>
+            <h2 id="ph-heading">On-site &amp; field</h2>
+          </div>
+          <button id="ph-refresh" aria-label="Refresh employer feeds">${icon('<path d="M3 11a9 9 0 0 1 16-5l2 3M21 3v6h-6M21 13a9 9 0 0 1-16 5l-2-3M3 21v-6h6"/>')} Refresh</button>
+        </div>
+        <div id="ph-groups" role="group" aria-label="Local roles"></div>
+        <div class="fields">
+          <label>Area<select id="ph-area"><option value="all">All listed areas</option></select></label>
+          <label>Work setup<select id="ph-mode"><option value="both">On-site &amp; field</option><option value="site">On-site / office</option><option value="field">Field</option></select></label>
+          <label>Posted<select id="ph-age"><option value="48">Last 48 hours</option><option value="24">Last 24 hours</option></select></label>
+        </div>
+          <p id="ph-locality" class="hint" hidden></p>
+        <div class="bar ph-status"><h3 id="ph-count" aria-live="polite"></h3><small id="ph-state" role="status"></small></div>
+        <div id="ph-list"></div>
+        <details id="ph-about"><summary>Employer coverage and location filters</summary>
+          <p id="ph-employers"></p>
+          <p>SmartRecruiters supplies up to 100 recent public posts per employer. Checks run hourly while visible. Remote, hybrid and undated posts are excluded. Field roles are inferred from titles such as territory or field sales. Confirm travel and reporting location with the employer.</p>
+          <p>GMA includes Metro Manila, Bulacan, Cavite, Laguna and Rizal. SGMA covers southern Metro Manila, Cavite and Laguna. South Luzon covers CALABARZON and Bicol. These are search areas and can overlap.</p>
+        </details>
+        <section class="ph-boards" aria-label="Local job board searches">
+          <h3>Search local job boards</h3>
+          <p>Choose a specific title and location for external searches.</p>
+          <div class="fields">
+            <label>Job title<select id="ph-title"></select></label>
+            <label>Search location<select id="ph-target"></select></label>
+          </div>
+          <div id="ph-preview" aria-live="polite"></div>
+          <div id="ph-searches"></div>
+          <div id="ph-more"></div>
+          <p class="hint">JobStreet and Indeed request the past day. LinkedIn uses your selected time window. The second row opens Google searches for recent pages. Check the original posting time, location and work setup on each site.</p>
+        </section>
+      </section>
+      </div>`;
+    initLocal();
+    $('pay').oninput=event=>{
+      if(event.target.id==='pay-unit')$('pay-rate').value='';
+      comparePay();
+    };
+    comparePay();
+    $('local-view').onclick=()=>showBoards(false,true);
+    if(new URLSearchParams(location.search).get('view')==='field')showBoards(false,true);
     $('results').onclick=()=>showBoards(false);
     $('all-sites').onclick=()=>showBoards(true);
     $('role').value=$('keyword').value;
@@ -364,6 +666,8 @@ const FOAJobs = (() => {
       $('keyword').focus({preventScroll:true});
       $('keyword').scrollIntoView({block:'center'});
     };
+    if(new URLSearchParams(location.search).get('schedule')==='extra')$('schedule').value='extra';
+    $('schedule').onchange=()=>{render();links()};
     $('query').oninput=render;
     $('order').onchange=$('window').onchange=render;
     $('keyword').oninput=links;
@@ -392,11 +696,14 @@ const FOAJobs = (() => {
     const keyword=clean($('keyword').value);
     for(const b of root.querySelectorAll('#presets button,#roles button'))b.setAttribute('aria-pressed',String(b.textContent===keyword));
     const qs=new URLSearchParams({keywords:keyword,location:'Philippines',f_WT:'2',f_TPR:'r86400',sortBy:'DD'});
+    const schedule=$('schedule').value;
+    if(schedule==='part'||schedule==='extra')qs.set('f_JT','P');
+    $('linkedin').querySelector('small').textContent=qs.has('f_JT')?'Part-time · 24h':'Remote · PH · 24h';
     $('linkedin').href='https://www.linkedin.com/jobs/search/?'+qs;
     $('olj').href='https://www.onlinejobs.ph/jobseekers/jobsearch?'+new URLSearchParams({jobkeyword:keyword});
     if(!$('browse').hidden)drawBoards();
   }
-  function jobCard(j,now) {
+  function jobCard(j,now,ageControl='window') {
     const card=element('article');
     const top=element('div','top');
     top.append(element('span','source',j.source));
@@ -418,8 +725,9 @@ const FOAJobs = (() => {
     const meta=element('div','meta',[j.company,j.type,j.pay,j.area].filter(Boolean).join('  ·  '));
     const tags=element('div','tags');
     for(const hit of j.hits.slice(0,5))tags.append(element('span',hit.group<3?'core':'',hit.label));
+    if(j.flexible)tags.append(element('span','','Flexible hours mentioned'));
     card.append(top,link,meta,tags);
-    link.onclick=e=>{if(!fresh(j,Date.now(),+$('window').value)){e.preventDefault();render()}};
+    link.onclick=e=>{if(!fresh(j,Date.now(),+$(ageControl).value)){e.preventDefault();render()}};
     return card;
   }
   function render(){
@@ -431,12 +739,15 @@ const FOAJobs = (() => {
       const key=j.company?clean(j.company+' '+j.title).toLowerCase():j.url.split('?')[0];
       if(!unique.has(key) || unique.get(key).posted>j.posted)unique.set(key,j);
     }
+    const schedule=$('schedule').value;
+    $('schedule-note').hidden=schedule==='all';
     const filtered=[...unique.values()].filter(j=>{
+      if(schedule!=='all'&&!j[schedule])return false;
       const index=[j.title,j.company,j.type,j.area,j.source,...j.hits.map(h=>h.label),j.hits.some(h=>h.label==='GoHighLevel')?'ghl highlevel':''].join(' ').toLowerCase();
       return (!scope||j.hits.some(h=>h.group===scope)) && terms.every(term=>index.includes(term));
     }).sort((a,b)=>($('order').value==='fit'?b.score-a.score:0)||b.posted-a.posted);
     [...$('categories').children].forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===scope)));
-    $('count').textContent=filtered.length===1?'1 opening':filtered.length+' openings';
+    $('count').textContent=filtered.length===1?'1 remote opening':filtered.length+' remote openings';
     const list=$('list');
     const focused=list.contains(root.activeElement)?root.activeElement?.href:null;
     list.replaceChildren(...filtered.map(j=>jobCard(j,now)));
@@ -444,9 +755,9 @@ const FOAJobs = (() => {
     if(!filtered.length){
       const empty=element('div','empty');
       empty.append(element('h3','',loading?'Checking remote feeds…':'No matching openings'));
-      if(!loading && ($('query').value||scope||hours!==48)){
+      if(!loading && ($('query').value||scope||hours!==48||schedule!=='all')){
         const reset=element('button','','Clear filters');
-        reset.onclick=()=>{scope=0;$('query').value='';$('window').value='48';render();$('query').focus()};
+        reset.onclick=()=>{scope=0;$('query').value='';$('window').value='48';$('schedule').value='all';links();render();$('query').focus()};
         empty.append(reset);
       }else if(!loading)empty.append(element('p','','Try a board search or check back later. Only recent, dated matches are shown.'));
       list.append(empty);
@@ -496,7 +807,7 @@ const FOAJobs = (() => {
     render();
   }
   return {
-    open(host){if(!root)init(host);render();refresh(false)},
-    focus(){$($('browse').hidden?'query':'platform').focus()}
+    open(host){if(!root)init(host);render();refresh(false);showLocal();fetchLocal()},
+    focus(){$(!$('browse').hidden?'platform':$('remote').hidden?'ph-area':'query').focus()}
   };
 })();
