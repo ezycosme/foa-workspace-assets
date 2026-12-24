@@ -242,17 +242,15 @@ const FOAJobs = (() => {
       view.append(section);
     });
   }
-  function showBoards(open,localOnly=false){
-    $('remote').hidden=localOnly;
-    $('pay').hidden=open;
-    $('local-view').setAttribute('aria-pressed',String(localOnly));
-    if(!open){showLocal();fetchLocal()}
-    $('matches').hidden=open;
-    $('browse').hidden=!open;
-    $('results').setAttribute('aria-pressed',String(!open&&!localOnly));
-    $('all-sites').setAttribute('aria-pressed',String(open));
-    if(open){$('role').value=$('keyword').value;drawBoards()}
-    $('views').scrollIntoView({block:'nearest'});
+  function selectView(local){
+    $('remote').hidden=local;
+    $('ph').hidden=!local;
+    for(const id of ['local-view','results']){
+      const active=(id==='local-view')===local;
+      $(id).setAttribute('aria-selected',String(active));
+      $(id).tabIndex=active?0:-1;
+    }
+    if(local){showLocal();fetchLocal()}
   }
   let root,scope=0,loading=false, timer;
   const sources=new Map([[board,selections.map(prepare).filter(Boolean)]]);
@@ -577,7 +575,7 @@ const FOAJobs = (() => {
   function init(host) {
     root=host.attachShadow({mode:'open'});
     root.innerHTML=`
-      <link rel="stylesheet" href="jobs/jobs.css?v=4">
+      <link rel="stylesheet" href="jobs/jobs.css?v=5">
       <header>
         <div>
           <div class="kicker">FORGE ONE AI <b>/</b> CAREERS</div>
@@ -586,24 +584,10 @@ const FOAJobs = (() => {
         </div>
         <img src="jobs/scope.svg" alt="" width="256" height="144">
       </header>
-      <div id="views" role="group" aria-label="Job Hunt views">
-        <button id="results" aria-pressed="true" aria-controls="matches">Matches</button>
-        <button id="local-view" aria-pressed="false" aria-controls="ph">On-site &amp; field</button>
-        <button id="all-sites" aria-pressed="false" aria-controls="browse">Job boards <span>35</span></button>
+      <div id="views" role="tablist" aria-label="Job Hunt">
+        <button role="tab" id="local-view" aria-controls="ph">On-site / Office / Field</button>
+        <button role="tab" id="results" aria-controls="remote">Remote / Freelancing</button>
       </div>
-      <section id="browse" hidden aria-label="Job board directory">
-        <div class="panel filters">
-          <div class="fields">
-            <label>Role or skill<input id="role" type="search" placeholder="GoHighLevel" maxlength="90"></label>
-            <label>Find a site<input id="platform" type="search" placeholder="e.g. JobStreet"></label>
-            <label>Category<select id="family"><option value="all">All categories</option></select></label>
-          </div>
-          <div id="roles"></div>
-          <p class="hint">Search opens a board’s own results. Google · 24h searches that site for recent pages. Check the actual posting date and employer before applying. The 48-hour cutoff applies only to Matches.</p>
-        </div>
-        <div class="bar"><h2 id="summary" aria-live="polite"></h2><button id="reset-sites">Clear site filters</button></div>
-        <div id="directory"></div>
-      </section>
       <details id="pay" class="panel">
         <summary>Compare local and remote pay <span>PHP · Gross monthly income</span></summary>
         <p>Use guaranteed base pay and paid hours. Leave out uncertain commissions, bonuses and unpaid hours.</p>
@@ -618,7 +602,7 @@ const FOAJobs = (() => {
         <p class="hint">Hourly estimates use 52 paid weeks divided by 12 months, before taxes, fees and expenses. Values stay in this tab and clear on reload.</p>
       </details>
       <div id="matches">
-      <div id="remote">
+      <div id="remote" role="tabpanel" aria-labelledby="results">
       <button id="jump">Search OnlineJobs.ph &amp; LinkedIn ↓</button>
       <div class="columns">
         <section aria-label="Matched openings">
@@ -667,11 +651,11 @@ const FOAJobs = (() => {
         </div>
       </div>
       </div>
-      <section id="ph" class="panel" aria-labelledby="ph-heading">
+      <section id="ph" class="panel" role="tabpanel" aria-labelledby="local-view">
         <div class="bar">
           <div>
             <div class="kicker">PHILIPPINES <b>/</b> LOCAL JOBS</div>
-            <h2 id="ph-heading">On-site &amp; field</h2>
+            <h2 id="ph-heading">On-site / Office / Field</h2>
           </div>
           <button id="ph-refresh" aria-label="Refresh employer feeds">${icon('<path d="M3 11a9 9 0 0 1 16-5l2 3M21 3v6h-6M21 13a9 9 0 0 1-16 5l-2-3M3 21v-6h6"/>')} Refresh</button>
         </div>
@@ -679,7 +663,7 @@ const FOAJobs = (() => {
         <div id="ph-groups" role="group" aria-label="Local roles"></div>
         <div class="fields">
           <label>Area<select id="ph-area"><option value="all">All listed areas</option></select></label>
-          <label>Work setup<select id="ph-mode"><option value="both">On-site &amp; field</option><option value="site">On-site / office</option><option value="field">Field</option></select></label>
+          <label>Work setup<select id="ph-mode"><option value="both">On-site / Office / Field</option><option value="site">On-site / office</option><option value="field">Field</option></select></label>
           <label>Posted<select id="ph-age"><option value="48">Last 48 hours</option><option value="24">Last 24 hours</option></select></label>
         </div>
           <p id="ph-locality" class="hint" hidden></p>
@@ -709,17 +693,39 @@ const FOAJobs = (() => {
           <p class="hint">JobStreet and Indeed request the past day. LinkedIn uses your selected time window. The second row opens Google searches for recent pages. Check the original posting time, location and work setup on each site.</p>
         </section>
       </section>
-      </div>`;
+      </div>
+      <details id="boards" class="panel"><summary>Browse 35 job boards</summary>
+      <section id="browse" aria-label="Job board directory">
+        <div class="panel filters">
+          <div class="fields">
+            <label>Role or skill<input id="role" type="search" placeholder="GoHighLevel" maxlength="90"></label>
+            <label>Find a site<input id="platform" type="search" placeholder="e.g. JobStreet"></label>
+            <label>Category<select id="family"><option value="all">All categories</option></select></label>
+          </div>
+          <div id="roles"></div>
+          <p class="hint">Search opens a board’s own results. Google · 24h searches that site for recent pages. Check the actual posting date and employer before applying. The 48-hour cutoff applies only to dashboard matches.</p>
+        </div>
+        <div class="bar"><h2 id="summary" aria-live="polite"></h2><button id="reset-sites">Clear site filters</button></div>
+        <div id="directory"></div>
+      </section>
+      </details>`;
     initLocal();
     $('pay').oninput=event=>{
       if(event.target.id==='pay-unit')$('pay-rate').value='';
       comparePay();
     };
     comparePay();
-    $('local-view').onclick=()=>showBoards(false,true);
-    if(new URLSearchParams(location.search).get('view')==='field')showBoards(false,true);
-    $('results').onclick=()=>showBoards(false);
-    $('all-sites').onclick=()=>showBoards(true);
+    $('local-view').onclick=()=>selectView(true);
+    $('results').onclick=()=>selectView(false);
+    $('views').onkeydown=e=>{
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+      e.preventDefault();
+      const local=e.key==='Home'||(e.key!=='End'&&e.target.id==='results');
+      selectView(local);
+      $(local?'local-view':'results').focus();
+    };
+    selectView(new URLSearchParams(location.search).get('view')!=='remote');
+    $('boards').ontoggle=()=>{if($('boards').open)drawBoards()};
     $('role').value=$('keyword').value;
     $('role').oninput=()=>{$('keyword').value=$('role').value;links()};
     $('platform').oninput=drawBoards;
@@ -780,7 +786,7 @@ const FOAJobs = (() => {
     $('linkedin').querySelector('small').textContent=qs.has('f_JT')?'Part-time · 24h':'Remote · PH · 24h';
     $('linkedin').href='https://www.linkedin.com/jobs/search/?'+qs;
     $('olj').href='https://www.onlinejobs.ph/jobseekers/jobsearch?'+new URLSearchParams({jobkeyword:keyword});
-    if(!$('browse').hidden)drawBoards();
+    if($('boards').open)drawBoards();
   }
   function jobCard(j,now,ageControl='window') {
     const card=element('article');
@@ -888,6 +894,6 @@ const FOAJobs = (() => {
   return {
     start(host){if(!root)init(host);fetchLocal()},
     open(host){if(!root)init(host);render();refresh(false);showLocal();fetchLocal()},
-    focus(){$(!$('browse').hidden?'platform':$('remote').hidden?'ph-area':'query').focus()}
+    focus(){$($('remote').hidden?'ph-area':'query').focus()}
   };
 })();
