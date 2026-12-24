@@ -307,7 +307,7 @@ const FOAJobs = (() => {
     ['davao','Davao City','Davao City, Davao del Sur',/^(?:city of )?davao(?: city)?(?:,|$)|\bdavao city\b/i]
   ];
   const employers=new Map([
-    ['HMGroup','H&M Group'],['IkanoRetail','Ikano Retail'],['DeliveryHero','Delivery Hero'],
+    ['SEEK','SEEK'],['FredleyGroupOfCompanies','Fredley Group'],['Avaloq','Avaloq'],['LendiGroup','Lendi Group'],['HMGroup','H&M Group'],['IkanoRetail','Ikano Retail'],['DeliveryHero','Delivery Hero'],
     ['PilmicoFoodsCorporation','Pilmico Foods'],['SyngentaGroup','Syngenta'],
     ['MuchProsperityTradingInternationalInc','Much Prosperity Trading'],['AccorHotel','Accor'],
     ['Sutherland','Sutherland'],['BoschGroup','Bosch']
@@ -329,25 +329,67 @@ const FOAJobs = (() => {
     if(['caraga','tagum','davao'].some(k=>found.has(k)))found.add('east');
     return found;
   }
+  const titles=localRoles.flatMap(([label,,names],i)=>names.map(name=>({name:name.toLowerCase(),i})));
+  function skills(title){
+    const normalized=clean(title.toLowerCase().replace(/[^a-z0-9]+/g,' '));
+    const exact=titles.filter(t=>(' '+normalized+' ').includes(' '+t.name+' '));
+    const hits=[];
+    localRoles.forEach(([label,re],i)=>{
+      if(exact.some(t=>t.i===i)||re.test(normalized))hits.push({label,group:i+5});
+    });
+    if(!hits.length||/\b(finance|accounting|legal|engineering|software|construction|medical|nursing|audit|maintenance|database|tax|payroll|laboratory|culinary|chef|procurement|quality assurance|fraud|data analyst|accounts payable|driver training|driver operations|compliance|talent sourcing|cutover|data services|project manager|accounts receivable)\b/i.test(title))return;
+    if(!exact.length&&!hits.some(h=>h.group<10)&&!/\b(store|branch|operations|retail|district|area|territory|cluster|regional|outlet|customer|service|account|training|trade|marketing|field|department|distribution|team)\b/i.test(title))return;
+    return hits;
+  }
   function localJob(item,company){
     const loc=item.location||{}, title=clean(item.name), posted=published(item.releasedDate);
     if(loc.country?.toLowerCase()!=='ph'||loc.remote!==false||loc.hybrid!==false||!fresh({posted},Date.now()))return;
     if(item.visibility!=='PUBLIC'||!/^\d+$/.test(item.id)||!employers.has(company)||/\b(?:remote|hybrid|wfh|work from home|home.based)\b/i.test(title))return;
     const areas=territory(loc.city,loc.region,loc.address);
     if(!areas.size)return;
-    const hits=[];
-    localRoles.forEach(([label,re],group)=>{if(re.test(title))hits.push({label,group:group+5})});
-    if(!hits.length || /\b(?:finance|accounting|legal|engineering|software|construction|medical|nursing|cybersecurity|audit|maintenance|database|tax|payroll|laboratory|IT|culinary|chef|credit risk|procurement|quality assurance)\b/i.test(title))return;
-    if(!hits.some(h=>h.group<10) && !/\b(?:store|branch|operations|retail|district|area|territory|cluster|regional|outlet|customer|service|account|commercial|training|trade|business development|merchandising|marketing|field|department|floor|shop|restaurant|showroom|selling|promotions?|distribution|team)\b/i.test(title))return;
+    const hits=skills(title);if(!hits)return;
     const field=/\b(?:field|territory|territorial|roving|route sales|outside sales|area sales|district sales)\b/i.test(title);
     return {source:'SmartRecruiters',company:clean(item.company?.name)||employers.get(company),title,posted,areas,field,
       url:'https://jobs.smartrecruiters.com/'+company+'/'+item.id,area:clean(loc.city)||clean(loc.region),
       type:[field?'Field role':'On-site',item.typeOfEmployment?.label].filter(Boolean).join(' · '),hits};
   }
+  let leads=[],boardState='Waiting';
+  function cached(){
+    try{
+      const d=JSON.parse(localStorage.getItem('foa-local-search-v4'));
+      if(!d||Date.now()-d.time>HOUR)return;
+      for(const [id,jobs] of d.rows)if(employers.has(id))fieldSources.set(id,{time:d.time,jobs:jobs.filter(j=>fresh(j,Date.now())&&j.url.startsWith('https://jobs.smartrecruiters.com/'+id+'/')).map(j=>({...j,areas:new Set(j.areas)}))});
+      leads=d.leads.filter(j=>fresh(j,Date.now())&&/^https:\/\/devglobaljobs\.com\/jobs\/detail\/\d+$/.test(j.url)).map(j=>({...j,areas:new Set(j.areas)}));
+    }catch{}
+  }
+  async function boardScan(){
+    const found=new Map(),now=Date.now();
+    boardState='Checking';
+    try{
+      for(let offset=0;offset<1000;offset+=100){
+        const response=await fetch('https://devglobaljobs.com/api/v1/jobs?limit=100&country=ph&offset='+offset,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(25000)});
+        if(!response.ok)throw Error();
+        const {jobs,meta}=await response.json();
+        for(const row of jobs){
+          const title=clean(row.title),posted=published(row.postedAt),area=clean(row.location),company=clean(row.organization),url=row.url;
+          if(row.country!=='PH'||row.category==='remote'||!fresh({posted},now)||Date.parse(row.closingDate)<=now||!/^(https:\/\/devglobaljobs\.com\/jobs\/detail\/\d+)$/.test(url))continue;
+          if(/remote|hybrid|work from home|\bwfh\b/i.test(title+' '+area+' '+row.descriptionExcerpt))continue;
+          // Prefer the original employer feed over syndications with newer timestamps.
+          if(/^(seek|anaplan|ikano.retail|sutherland|delivery hero|bosch|pilmico|h&m group|accorhotel|syngenta|fredley)/i.test(company))continue;
+          const areas=territory(area,''),hits=skills(title);
+          if(!areas.size||!hits)continue;
+          found.set((title+company+area).toLowerCase(),{title,company,area,areas,hits,posted,url,source:'Dev Global Jobs',type:row.jobType||'',field:/field|territory|roving/i.test(title)});
+        }
+        if(found.size){leads=[...found.values()];showLocal()}
+        if(!meta.hasMore||!jobs.length||jobs.every(j=>published(j.postedAt)<now-48*HOUR))break;
+      }
+      leads=[...found.values()];boardState='Checked';
+    }catch(err){console.warn(String(err));boardState='Unavailable';if(found.size)leads=[...found.values()]}
+  }
   function showLocal(){
     clearTimeout(localTimer);
     const now=Date.now(),hours=Number($('ph-age').value),location=$('ph-area').value,mode=$('ph-mode').value;
-    const unique=new Map();
+    const unique=new Map(),outside=new Map();
     let next=Infinity,good=0,errors=0;
     for(const feed of fieldSources.values()){
       if(feed.error)errors++;
@@ -355,46 +397,76 @@ const FOAJobs = (() => {
       for(const j of feed.jobs){
         if(!fresh(j,now,hours))continue;
         next=Math.min(next,j.posted+hours*HOUR+1);
-        if(location!=='all'&&!j.areas.has(location))continue;
+
         if(mode!=='both'&&j.field!==(mode==='field'))continue;
         if(localRole>=0&&!j.hits.some(h=>h.group===localRole+5))continue;
-        unique.set(j.url,j);
+        (location==='all'||j.areas.has(location)?unique:outside).set(j.url,j);
       }
     }
+    const priority=j=>j.areas.has(location)?0:j.areas.has('ads')?1:j.areas.has('caraga')?2:j.areas.has('east')?3:4;
+    const rank=(a,b)=>priority(a)-priority(b)||b.posted-a.posted;
+    const others=[...outside.values()].sort(rank);
+    $('other-block').hidden=!others.length;
+    $('other-count').textContent='Other preferred areas · '+others.length;
+    $('other-list').replaceChildren(...others.map(j=>jobCard(j,now,'ph-age')));
+    const candidates=leads.filter(j=>fresh(j,now,hours)&&(localRole<0||j.hits.some(h=>h.group===localRole+5))&&(mode==='both'||(mode==='field'&&j.field))).sort(rank);
+    for(const j of candidates)next=Math.min(next,j.posted+hours*HOUR+1);
+    $('lead-state').textContent=boardState+' · '+candidates.length+' leads across preferred areas';
+    $('lead-list').replaceChildren(...candidates.map(j=>{
+      const card=jobCard(j,now,'ph-age');
+      card.querySelector('time').prepend('Board listing · ');
+      return card;
+    }));
+    $('scan-label').textContent=(localBusy?'Searching':'Auto-search')+' · '+titles.length+' titles · '+(unique.size+outside.size)+' matches · '+candidates.length+' board leads';
+    const shortcut=document.getElementById('open-auto');
+    if(shortcut)shortcut.textContent='Job Hunt · '+$('scan-label').textContent+' ↗';
+    const badge=document.querySelector('#nav .hunt-link span');
+    if(badge)badge.textContent=localBusy?'…':String(unique.size+outside.size);
     const jobs=[...unique.values()].sort((a,b)=>b.posted-a.posted);
     $('ph-count').textContent=jobs.length+' local '+(jobs.length===1?'opening':'openings');
-    $('ph-state').textContent=localBusy?'Checking employer feeds…':good+' of '+employers.size+' feeds checked'+(errors?' · '+errors+' unavailable. Previous matches may be cached.':'')+' · '+clock(localAttempt)+' PHT';
+    $('ph-state').textContent=localBusy&&good+errors<employers.size?'Checking employer feeds…':good+' of '+employers.size+' feeds checked'+(errors?' · '+errors+' unavailable. Previous matches may be cached.':'')+' · '+clock(localAttempt)+' PHT';
     const list=$('ph-list'),focused=list.contains(root.activeElement)?root.activeElement?.href:null;
     list.replaceChildren(...jobs.map(j=>jobCard(j,now,'ph-age')));
     if(focused)Array.from(list.querySelectorAll('a')).find(a=>a.href===focused)?.focus({preventScroll:true});
-    if(!jobs.length)list.append(element('p','ph-empty',localBusy?'Checking new postings…':!good?'Employer feeds unavailable. Try the searches below.':'No fresh matches from the checked employers for these filters. Try the job boards below.'));
+    if(!jobs.length)list.append(element('p','ph-empty',localBusy&&good+errors<employers.size?'Checking new postings…':!good?'Employer feeds unavailable. Try the searches below.':'No fresh matches from the checked employers for these filters. Try the job boards below.'));
     if(next<Infinity)localTimer=setTimeout(showLocal,Math.max(1,Math.min(60000,next-now)));
   }
   async function fetchLocal(manual=false){
     if(localBusy||Date.now()-localAttempt<(manual?30000:HOUR))return;
+    if(!localAttempt)cached();
     localBusy=true;
     localAttempt=Date.now();
     $('ph-refresh').disabled=true;
     showLocal();
     const since=new Date(localAttempt-48*HOUR-60000).toISOString();
     const queue=[...employers.keys()];
+    const boardTask=boardScan().then(showLocal);
     async function worker(){
       while(queue.length){
         const company=queue.shift();
         const signal=new AbortController(),timeout=setTimeout(()=>signal.abort(),12000);
         try{
-          const query=new URLSearchParams({country:'ph',limit:'100',releasedAfter:since});
+          const matches=[];
+          for(let offset=0;;offset+=100){
+          const query=new URLSearchParams({country:'ph',limit:'100',releasedAfter:since,offset});
           const r=await fetch('https://api.smartrecruiters.com/v1/companies/'+company+'/postings?'+query,
             {credentials:'omit',referrerPolicy:'no-referrer',signal:signal.signal});
           if(!r.ok)throw Error('Source unavailable');
           const data=await r.json();
           if(!Array.isArray(data.content))throw Error('No feed');
-          fieldSources.set(company,{time:Date.now(),jobs:data.content.map(j=>localJob(j,company)).filter(Boolean)});
+          matches.push(...data.content.map(j=>localJob(j,company)).filter(Boolean));
+          if(!data.content.length||!(offset+data.content.length<data.totalFound)||offset>=900)break;
+          }
+          fieldSources.set(company,{time:Date.now(),jobs:matches});
+          if(matches.length)showLocal();
         }catch{fieldSources.set(company,{error:true,jobs:fieldSources.get(company)?.jobs||[]})}
         finally{clearTimeout(timeout)}
       }
     }
     await Promise.all([worker(),worker(),worker()]);
+    showLocal();
+    await boardTask;
+    try{localStorage.setItem('foa-local-search-v4',JSON.stringify({time:localAttempt,rows:[...fieldSources].filter(([,v])=>!v.error).map(([id,v])=>[id,v.jobs]),leads:boardState==='Checked'?leads:[]},(k,v)=>v instanceof Set?[...v]:v))}catch{}
     localBusy=false;
     $('ph-refresh').disabled=false;
     showLocal();
@@ -505,7 +577,7 @@ const FOAJobs = (() => {
   function init(host) {
     root=host.attachShadow({mode:'open'});
     root.innerHTML=`
-      <link rel="stylesheet" href="jobs/jobs.css?v=3">
+      <link rel="stylesheet" href="jobs/jobs.css?v=4">
       <header>
         <div>
           <div class="kicker">FORGE ONE AI <b>/</b> CAREERS</div>
@@ -603,6 +675,7 @@ const FOAJobs = (() => {
           </div>
           <button id="ph-refresh" aria-label="Refresh employer feeds">${icon('<path d="M3 11a9 9 0 0 1 16-5l2 3M21 3v6h-6M21 13a9 9 0 0 1-16 5l-2-3M3 21v-6h6"/>')} Refresh</button>
         </div>
+        <div id="scan-label" role="status"></div>
         <div id="ph-groups" role="group" aria-label="Local roles"></div>
         <div class="fields">
           <label>Area<select id="ph-area"><option value="all">All listed areas</option></select></label>
@@ -612,14 +685,20 @@ const FOAJobs = (() => {
           <p id="ph-locality" class="hint" hidden></p>
         <div class="bar ph-status"><h3 id="ph-count" aria-live="polite"></h3><small id="ph-state" role="status"></small></div>
         <div id="ph-list"></div>
+        <section id="other-block" hidden><h3 id="other-count"></h3><div id="other-list"></div></section>
+        <section id="lead-block"><h3>New on the job board</h3><p id="lead-state"></p>
+          <p class="hint">These dates show when the board listed each lead. The original posting may be older. Verify the employer’s date and work setup before applying. Excluded from match counts.</p>
+          <a href="https://devglobaljobs.com" target="_blank" rel="noopener noreferrer">Powered by Dev Global Jobs</a>
+          <div id="lead-list"></div>
+        </section>
         <details id="ph-about"><summary>Employer coverage and location filters</summary>
           <p id="ph-employers"></p>
-          <p>SmartRecruiters supplies up to 100 recent public posts per employer. Checks run hourly while visible. Remote, hybrid and undated posts are excluded. Field roles are inferred from titles such as territory or field sales. Confirm travel and reporting location with the employer.</p>
+          <p>All 41 titles and related roles are matched against Philippine postings on every workstation load. SmartRecruiters and Dev Global Jobs are checked in pages of 100, up to 1,000 per feed. Recent results are cached for one hour. Checks run hourly while visible. Remote, hybrid and undated posts are excluded. Field roles are inferred from titles such as territory or field sales. Confirm travel and reporting location with the employer.</p>
           <p>GMA includes Metro Manila, Bulacan, Cavite, Laguna and Rizal. SGMA covers southern Metro Manila, Cavite and Laguna. South Luzon covers CALABARZON and Bicol. These are search areas and can overlap.</p>
         </details>
         <section class="ph-boards" aria-label="Local job board searches">
-          <h3>Search local job boards</h3>
-          <p>Choose a specific title and location for external searches.</p>
+          <h3>Optional manual searches</h3>
+          <p>These choices only affect external links. Automatic matching above checks every role.</p>
           <div class="fields">
             <label>Job title<select id="ph-title"></select></label>
             <label>Search location<select id="ph-target"></select></label>
@@ -807,6 +886,7 @@ const FOAJobs = (() => {
     render();
   }
   return {
+    start(host){if(!root)init(host);fetchLocal()},
     open(host){if(!root)init(host);render();refresh(false);showLocal();fetchLocal()},
     focus(){$(!$('browse').hidden?'platform':$('remote').hidden?'ph-area':'query').focus()}
   };
